@@ -43,14 +43,20 @@ final class Sticker: NSPanel {
     }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    var floatsAboveApps: Bool { pin.alwaysOnTop == true }
+    var menuThumbnail: NSImage {
+        let size = NSSize(width:32 * min(1,aspect),height:32 * min(1,1/aspect))
+        return NSImage(cgImage:base,size:size)
+    }
     func applyMode(show: Bool) {
         player?.setPlaying(show && pin.paused != true)
-        level = editing ? .normal : Self.desktopLevel
+        if floatsAboveApps { level = .floating }
+        else { level = editing ? .normal : Self.desktopLevel }
         // 잠가도 우클릭 메뉴로 잠금을 풀 수 있어야 한다.
         ignoresMouseEvents = false
         canvas.needsDisplay = true
         if !show { orderOut(nil) }
-        else if editing { orderFrontRegardless() }
+        else if editing || floatsAboveApps { orderFrontRegardless() }
         else { orderFront(nil) }
     }
     func fitScreen() {
@@ -89,6 +95,7 @@ final class Sticker: NSPanel {
             item.state = checked ? .on : .off
             item.isEnabled = enabled
         }
+        add("맨 앞으로 가져오기",#selector(toFront),"arrow.up.to.line",checked:floatsAboveApps)
         add("맨 뒤로 보내기 (바탕화면)",#selector(toBack),"arrow.down.to.line")
         if !editing { add("이 사진 배치 편집",#selector(editPhoto),"arrow.up.left.and.arrow.down.right") }
         menu.addItem(.separator())
@@ -103,8 +110,8 @@ final class Sticker: NSPanel {
         menu.addItem(.separator())
         add("크게",#selector(bigger),"plus.magnifyingglass")
         add("작게",#selector(smaller),"minus.magnifyingglass")
-        if (owner?.items.count ?? 0) > 1 {
-            add("사진 중 맨 앞으로",#selector(toFront),"square.2.layers.3d.top.filled")
+        if owner?.items.contains(where:{ $0 !== self && $0.floatsAboveApps == floatsAboveApps }) == true {
+            add("사진 중 맨 앞으로",#selector(frontOfGroup),"square.2.layers.3d.top.filled")
         }
         menu.addItem(.separator())
         add("바탕화면에서 떼기",#selector(takeOff),"trash",enabled: !busy)
@@ -123,8 +130,9 @@ final class Sticker: NSPanel {
     @objc private func bigger() { resize(max(frame.width,frame.height)*1.2); owner?.save() }
     @objc private func smaller() { resize(max(frame.width,frame.height)/1.2); owner?.save() }
     @objc private func editPhoto() { owner?.beginEditing(only:[pin.id]) }
-    @objc private func toFront() { owner?.layer(self,front:true) }
-    @objc private func toBack() { owner?.layer(self,front:false) }
+    @objc func toFront() { owner?.move(self,to:.aboveApps) }
+    @objc private func toBack() { owner?.move(self,to:.desktop) }
+    @objc private func frontOfGroup() { owner?.move(self,to:.frontOfGroup) }
     @objc private func takeOff() { owner?.remove(self) }
 }
 

@@ -109,6 +109,8 @@ struct Pin: Codable, Equatable {
     var outline = false
     var rounded = true
     var paused: Bool?
+    // 이전 버전에서 저장한 사진은 기본 바탕화면 위치를 유지한다.
+    var alwaysOnTop: Bool?
 }
 
 struct Layout: Codable, Equatable {

@@ -142,8 +142,8 @@ struct ArrangeView: View {
                 Text("드래그로 이동 · 모서리로 크기 조절").font(.system(size:13,weight:.semibold))
                 Text("우클릭으로 배경 제거 및 꾸미기").font(.system(size:12)).foregroundStyle(.secondary)
             }
-            Button("바탕화면에 붙이기") { app.endEditing() }
-                .buttonStyle(SoftButton(primary:true,height:35)).frame(width:138)
+            Button("배치 완료") { app.endEditing() }
+                .buttonStyle(SoftButton(primary:true,height:35)).frame(width:90)
         }.padding(.vertical,11).padding(.horizontal,12)
             .background(.regularMaterial,in:RoundedRectangle(cornerRadius:17))
     }

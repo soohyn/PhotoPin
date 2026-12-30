@@ -42,10 +42,10 @@ final class PhotoApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return item
         }
         showsPin = layout.statusPinHidden != true
-        updateStatusPin()
         lockRequested = layout.locked
         hidden = layout.hidden
         items = restored
+        updateStatusPin()
         refresh()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication,hasVisibleWindows flag: Bool) -> Bool {
@@ -79,8 +79,17 @@ final class PhotoApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func persist() throws {
         try shelf.save(Layout(pins:items.map { $0.record() },locked:lockRequested,hidden:hidden,statusPinHidden:showsPin ? nil : true))
     }
+    // 앞으로 꺼낸 사진이 PhotoPin 자체의 편집 도구나 파일 선택 창을 가리지 않게 한다.
+    private var controlLevel: NSWindow.Level {
+        if !hidden && items.contains(where: { $0.floatsAboveApps }) {
+            return NSWindow.Level(rawValue:NSWindow.Level.floating.rawValue + 1)
+        }
+        return .normal
+    }
     private func refresh() {
         for item in items { item.applyMode(show: !hidden) }
+        addPanel?.level = controlLevel
+        bar?.level = controlLevel
     }
     func updateStatusPin() {
         if !showsPin {
@@ -135,6 +144,20 @@ final class PhotoApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if onPhoto || fromPin { action("사진 추가…",#selector(welcome),"plus") }
         action("붙여넣기",#selector(pasteImage),"doc.on.clipboard",enabled:!state.loading)
         menu.addItem(.separator())
+        if !onPhoto && !items.isEmpty {
+            let parent = menu.addItem(withTitle:"맨 앞으로 가져오기",action:nil,keyEquivalent:"")
+            parent.image = NSImage(systemSymbolName:"arrow.up.to.line",accessibilityDescription:nil)
+            let choices = NSMenu()
+            choices.autoenablesItems = false
+            for (index, sticker) in items.enumerated() {
+                let kind = sticker.player == nil ? "사진" : "GIF"
+                let row = choices.addItem(withTitle:"\(kind) \(index + 1)",action:#selector(Sticker.toFront),keyEquivalent:"")
+                row.target = sticker
+                row.image = sticker.menuThumbnail
+                row.state = sticker.floatsAboveApps ? .on : .off
+            }
+            parent.submenu = choices
+        }
         if !onPhoto || items.count > 1 {
             action(editing ? "배치 완료" : "전체 배치 편집",#selector(toggleEditing),"arrow.up.and.down.and.arrow.left.and.right",enabled:!items.isEmpty)
         }
@@ -176,6 +199,7 @@ final class PhotoApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showBar() {
         if bar == nil { bar = arrangeBar(for:self) }
         guard let bar else { return }
+        bar.level = controlLevel
         let area = NSScreen.currentFrame
         bar.setFrameOrigin(CGPoint(x:area.midX-bar.frame.width/2,y:area.maxY-bar.frame.height-18))
         bar.orderFrontRegardless()
@@ -197,6 +221,7 @@ final class PhotoApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func welcome() {
         if addPanel == nil { addPanel = AddWindow(app:self) }
         guard let addPanel else { return }
+        addPanel.level = controlLevel
         if !addPanel.isVisible {
             let area = NSScreen.currentFrame
             addPanel.setFrameOrigin(CGPoint(x:area.midX-addPanel.frame.width/2,y:area.midY-addPanel.frame.height/2))
@@ -207,6 +232,7 @@ final class PhotoApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func pickFiles() {
         guard !state.loading else { return }
         let panel = NSOpenPanel()
+        panel.level = controlLevel
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
@@ -285,16 +311,26 @@ final class PhotoApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
     }
-    func layer(_ item: Sticker, front: Bool) {
+    enum Destination { case aboveApps, desktop, frontOfGroup }
+
+    func move(_ item: Sticker, to destination: Destination) {
         guard let index = items.firstIndex(of:item) else { return }
         items.remove(at:index)
-        items.insert(item,at:front ? items.count : 0)
-        if front {
+        switch destination {
+        case .aboveApps:
+            item.pin.alwaysOnTop = true
+            items.append(item)
+            hidden = false
+            addPanel?.orderOut(nil)
+            endEditing()
+        case .desktop:
+            item.pin.alwaysOnTop = nil
+            items.insert(item,at:0)
+            endEditing()
+        case .frontOfGroup:
+            items.append(item)
             refresh()
             save()
-        } else {
-            // 사진 한 장만 있어도 모든 앱 창 뒤로 보내고 편집을 끝낸다.
-            endEditing()
         }
     }
     func remove(_ item: Sticker) {

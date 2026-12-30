@@ -68,7 +68,7 @@ check(manager.editing && manager.items.count == 2 && manager.items.allSatisfy { 
 let pin = manager.items.first!
 pin.setFrameOrigin(CGPoint(x:NSScreen.currentFrame.minX+40,y:NSScreen.currentFrame.minY+70))
 pin.resize(192,origin:pin.frame)
-manager.layer(pin,front:true)
+manager.move(pin,to:.frontOfGroup)
 check(manager.items.last === pin && abs(pin.frame.width-192)<1,"위치, 크기 및 겹침 순서 변경")
 try snapshot(pin.contentView!,"selected")
 func choose(_ menu: NSMenu,_ title: String) {
@@ -96,7 +96,7 @@ choose(pin.menuForPhoto(),"모두 숨기기")
 check(manager.items.allSatisfy { !$0.isVisible },"전체 숨기기")
 choose(manager.optionsMenu(),"모두 보이기")
 check(manager.items.allSatisfy { $0.isVisible },"추가 창 메뉴에서 다시 표시")
-manager.layer(pin,front:true)
+manager.move(pin,to:.frontOfGroup)
 check(manager.items.allSatisfy { $0.level.rawValue < NSWindow.Level.normal.rawValue && $0.isVisible },"일반 윈도우 뒤에서 사진 유지")
 let layout = try shelf.read()
 check(layout.pins.count == 2 && layout.pins.last?.id == pin.pin.id && layout.pins.last?.rect == pin.frame,"배치 및 순서 저장")
@@ -129,6 +129,21 @@ check(!copy.pin.cutout && !copy.pin.outline,"배경 복원")
 again.remove(copy)
 check(!FileManager.default.fileExists(atPath:shelf.url(copy.pin.id).path) && FileManager.default.fileExists(atPath:fixture.path),"사진 떼기 시 사본만 삭제")
 let single = again.items[0]
+let singleRect = single.frame
+again.beginEditing()
+choose(single.menuForPhoto(),"맨 앞으로 가져오기")
+check(single.isVisible && single.level == .floating && !again.editing && single.frame == singleRect,
+      "한 장일 때 편집 표시 없이 일반 앱 위에 배치")
+check(single.menuForPhoto().item(withTitle:"맨 앞으로 가져오기")?.state == .on, "선택된 창 상태 표시")
+choose(single.menuForPhoto(),"모두 숨기기")
+check(!single.isVisible,"앞에 고정한 사진 숨기기")
+let picker = again.optionsMenu().item(withTitle:"맨 앞으로 가져오기")!.submenu!
+check(picker.items.count == 1 && picker.items.first?.image != nil,"사진 추가 창에서 미리보기 선택")
+choose(picker,"사진 1")
+check(single.isVisible && single.level == .floating,"가려진 사진을 앞으로 복구")
+again.beginEditing()
+again.endEditing()
+check(single.level == .floating,"배치 완료 후 앞에 고정 유지")
 again.beginEditing()
 choose(single.menuForPhoto(),"맨 뒤로 보내기 (바탕화면)")
 check(!again.editing && single.level == Sticker.desktopLevel && single.isVisible,"한 장일 때도 맨 뒤로 보내기")
@@ -176,12 +191,30 @@ choose(animatedWindow.menuForPhoto(),"GIF 재생")
 waitUntil { anim.index == 0 }
 check(anim.playing && abs(anim.delay - 0.12) < 0.01,"GIF 반복 재생")
 again.endEditing()
+let oldLayout = try shelf.read()
+check(oldLayout.pins.allSatisfy { $0.alwaysOnTop == nil }, "이전 형식의 배치는 바탕화면 유지")
+let menu = again.statusPin!.menu!
+again.menuNeedsUpdate(menu)
+let choices = menu.item(withTitle:"맨 앞으로 가져오기")!.submenu!
+choose(choices,"GIF \(again.items.count)")
+check(animatedWindow.level == .floating && anim.playing && single.level == Sticker.desktopLevel,
+      "상태바에서 선택한 GIF만 일반 창 위에서 재생")
+choose(single.menuForPhoto(),"맨 앞으로 가져오기")
+choose(single.menuForPhoto(),"맨 뒤로 보내기 (바탕화면)")
+check(single.level == Sticker.desktopLevel && animatedWindow.level == .floating,
+      "한 사진만 바탕화면으로 되돌릴 때 다른 GIF의 고정 유지")
 again.items.forEach { $0.applyMode(show:false) }
 check(!anim.playing,"숨긴 GIF 재생 중지")
 let replay = PhotoApp(shelf:shelf)
 try replay.restore()
 let reloaded = replay.items.last!
 check(reloaded.pin.id == animatedWindow.pin.id && reloaded.player?.playing == true,"앱 재시작 후 GIF 복구")
+check(reloaded.level == .floating && replay.items.dropLast().allSatisfy { $0.level == Sticker.desktopLevel },
+      "재실행 시 앞에 둔 GIF와 바탕화면 사진 각각 복원")
+choose(reloaded.menuForPhoto(),"맨 뒤로 보내기 (바탕화면)")
+let backLayout = try shelf.read()
+check(reloaded.level == Sticker.desktopLevel && backLayout.pins.allSatisfy { $0.alwaysOnTop == nil },
+      "맨 뒤로 보내면 앞에 고정 설정 해제 및 저장")
 let storedGIF = shelf.gifURL(reloaded.pin.id)
 replay.remove(reloaded)
 check(!FileManager.default.fileExists(atPath:storedGIF.path) && FileManager.default.fileExists(atPath:gifInput.path),"삭제 시 GIF 사본만 정리")
